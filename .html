@@ -1,0 +1,768 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Neon Breach</title>
+<style>
+  * { box-sizing: border-box; user-select: none; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; width: 100%; height: 100%; overflow: hidden;
+    background: #030711; color: #ecfaff;
+    font-family: system-ui, -apple-system, Segoe UI, sans-serif;
+  }
+  body { display: flex; align-items: center; justify-content: center; }
+  #game {
+    position: relative; width: min(100vw, 56.25dvh); height: 100dvh;
+    max-width: 600px; overflow: hidden; isolation: isolate;
+    background: #07111f; box-shadow: 0 0 60px #000a; touch-action: none;
+  }
+  @supports not (height: 100dvh) {
+    #game { height: 100vh; width: min(100vw, 56.25vh); }
+  }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+
+  .hud {
+    position: absolute; z-index: 7; top: calc(10px + env(safe-area-inset-top));
+    left: 10px; right: 10px; display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px;
+    pointer-events: none;
+  }
+  .stat {
+    min-width: 0; padding: 8px 9px; border-radius: 12px;
+    background: #06101dcc; border: 1px solid #a5e8ff30;
+    box-shadow: 0 5px 18px #0005; backdrop-filter: blur(8px);
+  }
+  .stat-line { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+  .label { color: #8ba9bb; font-size: 9px; font-weight: 800; letter-spacing: .12em; }
+  .value { color: #f1fbff; font-size: 14px; font-weight: 900; white-space: nowrap; }
+  .sub { margin-top: 3px; color: #7d9bae; font-size: 9px; font-weight: 700; letter-spacing: .07em; }
+  .bar { height: 4px; margin-top: 5px; overflow: hidden; border-radius: 5px; background: #263647; }
+  #health-fill { display: block; height: 100%; width: 100%; background: #57f0bf; transition: width .15s; }
+
+  #crosshair {
+    position: absolute; z-index: 5; left: 50%; top: 50%; width: 18px; height: 18px;
+    transform: translate(-50%, -50%); border: 1px solid #a6faffb0; border-radius: 50%;
+    box-shadow: 0 0 9px #36eaff55; pointer-events: none;
+  }
+  #crosshair::before, #crosshair::after {
+    content: ""; position: absolute; background: #c9ffff;
+    box-shadow: 0 0 5px #45efff;
+  }
+  #crosshair::before { width: 2px; height: 8px; left: 7px; top: 4px; }
+  #crosshair::after { width: 8px; height: 2px; left: 4px; top: 7px; }
+  #crosshair.hit { border-color: #ffcf61; box-shadow: 0 0 12px #ffbd42; }
+  #crosshair.hit::before, #crosshair.hit::after { background: #ffe6a0; }
+
+  #toast {
+    position: absolute; z-index: 8; top: 20%; left: 50%; transform: translateX(-50%);
+    padding: 8px 14px; border: 1px solid #7cf5ff55; border-radius: 20px;
+    background: #071522d9; color: #c9fbff; font-size: 11px; font-weight: 900;
+    letter-spacing: .12em; white-space: nowrap; opacity: 0; transition: opacity .15s;
+    pointer-events: none;
+  }
+  #toast.show { opacity: 1; }
+
+  .desktop-help {
+    position: absolute; z-index: 6; bottom: 16px; left: 50%; transform: translateX(-50%);
+    color: #bad0ddaa; font-size: 9px; font-weight: 800; letter-spacing: .1em;
+    white-space: nowrap; pointer-events: none; text-shadow: 0 2px 6px #000;
+  }
+
+  #look-pad { display: none; }
+  .touch-controls { display: none; position: absolute; inset: 0; z-index: 8; pointer-events: none; }
+  #joystick {
+    position: absolute; left: 18px; bottom: calc(22px + env(safe-area-inset-bottom));
+    width: 112px; height: 112px; border: 1px solid #c7f4ff55; border-radius: 50%;
+    background: #07152566; box-shadow: inset 0 0 22px #72eaff15;
+    pointer-events: auto; touch-action: none;
+  }
+  #stick {
+    --dx: 0px; --dy: 0px; position: absolute; left: 50%; top: 50%;
+    width: 46px; height: 46px; border: 1px solid #d9fbff99; border-radius: 50%;
+    background: #b8f6ff55; box-shadow: 0 0 18px #58eaff44;
+    transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy)));
+  }
+  .control-btn {
+    position: absolute; display: grid; place-items: center; border: 1px solid #bdfaff99;
+    color: #eaffff; font-weight: 950; letter-spacing: .08em; background: #0a2234bb;
+    box-shadow: 0 0 22px #45dfff22, inset 0 0 14px #51eaff18;
+    pointer-events: auto; touch-action: none;
+  }
+  #fire-btn {
+    right: 20px; bottom: calc(25px + env(safe-area-inset-bottom));
+    width: 88px; height: 88px; border-radius: 50%; font-size: 12px;
+  }
+  #reload-btn {
+    right: 39px; bottom: calc(124px + env(safe-area-inset-bottom));
+    width: 50px; height: 50px; border-radius: 50%; font-size: 9px;
+  }
+  #look-pad {
+    position: absolute; z-index: 2; right: 0; top: 18%; width: 62%; height: 48%;
+    touch-action: none;
+  }
+
+  #game-over {
+    display: none; position: absolute; z-index: 20; inset: 0; align-items: center;
+    justify-content: center; padding: 24px; background: #020712d9; text-align: center;
+  }
+  #game-over.visible { display: flex; }
+  .panel {
+    width: 100%; padding: 28px 20px; border: 1px solid #83efff55; border-radius: 20px;
+    background: linear-gradient(145deg, #0a1c2beF, #07101eef);
+    box-shadow: 0 0 45px #24daff22;
+  }
+  .panel .label { color: #77efff; }
+  .panel h1 { margin: 8px 0; font-size: clamp(30px, 10vw, 46px); line-height: 1; }
+  .panel p { color: #a4bdca; font-weight: 800; letter-spacing: .1em; }
+  #restart {
+    margin-top: 10px; padding: 13px 20px; border: 0; border-radius: 12px;
+    color: #04111a; background: #77f3ff; font-weight: 950; letter-spacing: .1em;
+  }
+
+  @media (pointer: coarse) {
+    .touch-controls { display: block; }
+    .desktop-help { display: none; }
+    #look-pad { display: block; }
+  }
+</style>
+</head>
+<body>
+<div id="game">
+  <canvas id="screen"></canvas>
+
+  <div class="hud">
+    <div class="stat">
+      <div class="stat-line"><span class="label">VITALS</span><span class="value"><span id="health-number">100</span></span></div>
+      <div class="bar"><i id="health-fill"></i></div>
+    </div>
+    <div class="stat">
+      <div class="stat-line"><span class="label">SCORE</span><span class="value" id="score">00000</span></div>
+      <div class="sub" id="wave">WAVE 01</div>
+    </div>
+    <div class="stat">
+      <div class="stat-line"><span class="label">AMMO</span><span class="value" id="ammo">12 / 48</span></div>
+      <div class="sub">R TO RELOAD</div>
+    </div>
+  </div>
+
+  <div id="crosshair"></div>
+  <div id="toast"></div>
+  <div class="desktop-help">WASD MOVE · ARROWS / DRAG LOOK · CLICK FIRE · R RELOAD</div>
+  <div id="look-pad" aria-label="Drag to look"></div>
+
+  <div class="touch-controls">
+    <div id="joystick"><div id="stick"></div></div>
+    <button class="control-btn" id="fire-btn">FIRE</button>
+    <button class="control-btn" id="reload-btn">RELOAD</button>
+  </div>
+
+  <div id="game-over">
+    <div class="panel">
+      <div class="label">OPERATION FAILED</div>
+      <h1>RUN OVER</h1>
+      <p id="final-score">FINAL SCORE 00000</p>
+      <button id="restart">PLAY AGAIN</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const MAP = [
+    "111111111111111",
+    "100000000000001",
+    "101110211011101",
+    "100010000010001",
+    "111010111010111",
+    "100000100000001",
+    "101110101110101",
+    "100000000000001",
+    "101110111011101",
+    "100010000010001",
+    "111010111010111",
+    "100000000000001",
+    "101110101110101",
+    "100000000000001",
+    "111111111111111"
+  ];
+  const FOV = Math.PI / 2.5;
+  const $ = id => document.getElementById(id);
+  const game = $("game");
+  const canvas = $("screen");
+  const ctx = canvas.getContext("2d");
+
+  let W = 0, H = 0, DPR = 1, zBuffer = new Float32Array(1);
+  function resize() {
+    const rect = game.getBoundingClientRect();
+    W = Math.max(1, Math.floor(rect.width));
+    H = Math.max(1, Math.floor(rect.height));
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.floor(W * DPR);
+    canvas.height = Math.floor(H * DPR);
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    ctx.imageSmoothingEnabled = true;
+    zBuffer = new Float32Array(W + 1);
+  }
+  window.addEventListener("resize", resize);
+  resize();
+
+  const player = { x: 1.5, y: 1.5, angle: 0, health: 100, moving: 0 };
+  const keys = new Set();
+  const joy = { x: 0, y: 0 };
+  let enemies = [];
+  let score = 0, wave = 1, ammo = 12, reserve = 48;
+  let gameOver = false, fireHeld = false;
+  let fireCooldown = 0, reloadTimer = 0, wavePause = -1;
+  let muzzleFlash = 0, damageFlash = 0, hitMarker = 0;
+  let toastTimer = 0, lastTime = 0;
+
+  const openCells = [];
+  for (let y = 1; y < MAP.length - 1; y++) {
+    for (let x = 1; x < MAP[y].length - 1; x++) {
+      if (MAP[y][x] === "0") openCells.push({ x: x + 0.5, y: y + 0.5 });
+    }
+  }
+
+  function wrapAngle(a) {
+    while (a > Math.PI) a -= Math.PI * 2;
+    while (a < -Math.PI) a += Math.PI * 2;
+    return a;
+  }
+  function isWallAt(x, y) {
+    const mx = Math.floor(x), my = Math.floor(y);
+    if (my < 0 || my >= MAP.length || mx < 0 || mx >= MAP[0].length) return true;
+    return MAP[my][mx] !== "0";
+  }
+  function canStand(x, y, r) {
+    return !isWallAt(x - r, y - r) && !isWallAt(x + r, y - r) &&
+           !isWallAt(x - r, y + r) && !isWallAt(x + r, y + r) &&
+           !isWallAt(x, y);
+  }
+
+  function castRay(angle) {
+    const rayX = Math.cos(angle), rayY = Math.sin(angle);
+    let mapX = Math.floor(player.x), mapY = Math.floor(player.y);
+    const deltaX = Math.abs(1 / rayX), deltaY = Math.abs(1 / rayY);
+    const stepX = rayX < 0 ? -1 : 1, stepY = rayY < 0 ? -1 : 1;
+    let sideX = rayX < 0 ? (player.x - mapX) * deltaX : (mapX + 1 - player.x) * deltaX;
+    let sideY = rayY < 0 ? (player.y - mapY) * deltaY : (mapY + 1 - player.y) * deltaY;
+    let side = 0, dist = 24;
+
+    for (let i = 0; i < 80; i++) {
+      if (sideX < sideY) {
+        dist = sideX; sideX += deltaX; mapX += stepX; side = 0;
+      } else {
+        dist = sideY; sideY += deltaY; mapY += stepY; side = 1;
+      }
+      const tile = MAP[mapY]?.[mapX] || "1";
+      if (tile !== "0") {
+        return {
+          dist, side, tile,
+          hitX: player.x + rayX * dist,
+          hitY: player.y + rayY * dist
+        };
+      }
+    }
+    return { dist: 24, side, tile: "1", hitX: player.x + rayX * 24, hitY: player.y + rayY * 24 };
+  }
+
+  function setToast(text, duration = 1) {
+    $("toast").textContent = text;
+    $("toast").classList.add("show");
+    toastTimer = duration;
+  }
+  function updateHud() {
+    $("health-number").textContent = Math.ceil(player.health);
+    $("health-fill").style.width = Math.max(0, player.health) + "%";
+    $("health-fill").style.background = player.health < 30 ? "#ff566e" : "#57f0bf";
+    $("score").textContent = String(score).padStart(5, "0");
+    $("wave").textContent = "WAVE " + String(wave).padStart(2, "0");
+    $("ammo").textContent = String(ammo).padStart(2, "0") + " / " + reserve;
+  }
+
+  function chooseSpawn() {
+    for (let i = 0; i < 100; i++) {
+      const p = openCells[(Math.random() * openCells.length) | 0];
+      if (Math.hypot(p.x - player.x, p.y - player.y) < 5) continue;
+      if (enemies.some(e => e.alive && Math.hypot(p.x - e.x, p.y - e.y) < 1.5)) continue;
+      return p;
+    }
+    return openCells[(Math.random() * openCells.length) | 0];
+  }
+
+  function spawnWave() {
+    enemies = [];
+    if (wave > 1) {
+      player.health = Math.min(100, player.health + 10);
+      ammo = Math.min(12, ammo + 5);
+      reserve = Math.min(99, reserve + 12);
+    }
+    const count = Math.min(3 + wave, 8);
+    const firstWaveSpawns = [
+      { x: 12.5, y: 1.5 }, { x: 8.5, y: 5.5 },
+      { x: 12.5, y: 7.5 }, { x: 3.5, y: 13.5 }
+    ];
+    for (let i = 0; i < count; i++) {
+      const p = wave === 1 ? firstWaveSpawns[i] : chooseSpawn();
+      if (!p || isWallAt(p.x, p.y)) continue;
+      enemies.push({
+        x: p.x, y: p.y, hp: 1 + Math.floor((wave - 1) / 4),
+        speed: 0.55 + Math.min(0.2, (wave - 1) * 0.025),
+        cooldown: Math.random() * 0.6, alive: true
+      });
+    }
+    updateHud();
+  }
+
+  function startReload() {
+    if (gameOver || reloadTimer > 0 || ammo >= 12 || reserve <= 0) return;
+    reloadTimer = 1.05;
+    setToast("RELOADING", 1);
+  }
+
+  function fire() {
+    if (gameOver || fireCooldown > 0 || reloadTimer > 0) return;
+    if (ammo <= 0) {
+      setToast(reserve > 0 ? "OUT OF AMMO · PRESS R" : "NO AMMO LEFT", 0.8);
+      return;
+    }
+
+    ammo--;
+    fireCooldown = 0.28;
+    muzzleFlash = 0.14;
+    let best = null, bestRank = Infinity;
+
+    for (const enemy of enemies) {
+      if (!enemy.alive) continue;
+      const dx = enemy.x - player.x, dy = enemy.y - player.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist > 13) continue;
+      const targetAngle = Math.atan2(dy, dx);
+      const diff = wrapAngle(targetAngle - player.angle);
+      const tolerance = Math.atan2(0.36, Math.max(0.6, dist)) + 0.035;
+      if (Math.abs(diff) > tolerance) continue;
+
+      const wall = castRay(targetAngle);
+      if (wall.dist + 0.12 < dist) continue;
+
+      const rank = Math.abs(diff) + dist * 0.002;
+      if (rank < bestRank) { best = enemy; bestRank = rank; }
+    }
+
+    if (best) {
+      best.hp--;
+      hitMarker = 0.16;
+      if (best.hp <= 0) {
+        best.alive = false;
+        score += 100 * wave;
+        setToast("TARGET DOWN · +" + (100 * wave), 0.9);
+        if (enemies.length && enemies.every(e => !e.alive) && wavePause < 0) {
+          wavePause = 1.8;
+          setToast("AREA CLEAR", 1.8);
+        }
+      } else {
+        setToast("HIT", 0.5);
+      }
+    }
+    updateHud();
+  }
+
+  function finishGame() {
+    if (gameOver) return;
+    gameOver = true;
+    fireHeld = false;
+    $("final-score").textContent = "FINAL SCORE  " + String(score).padStart(5, "0");
+    $("game-over").classList.add("visible");
+  }
+
+  function resetGame() {
+    player.x = 1.5; player.y = 1.5; player.angle = 0; player.health = 100;
+    score = 0; wave = 1; ammo = 12; reserve = 48;
+    gameOver = false; fireHeld = false; reloadTimer = 0; fireCooldown = 0;
+    wavePause = -1; muzzleFlash = 0; damageFlash = 0;
+    $("game-over").classList.remove("visible");
+    spawnWave();
+    updateHud();
+  }
+
+  function update(dt) {
+    fireCooldown = Math.max(0, fireCooldown - dt);
+    muzzleFlash = Math.max(0, muzzleFlash - dt);
+    damageFlash = Math.max(0, damageFlash - dt);
+    hitMarker = Math.max(0, hitMarker - dt);
+    $("crosshair").classList.toggle("hit", hitMarker > 0);
+
+    if (toastTimer > 0) {
+      toastTimer -= dt;
+      if (toastTimer <= 0) $("toast").classList.remove("show");
+    }
+    if (gameOver) return;
+
+    if (reloadTimer > 0) {
+      reloadTimer -= dt;
+      if (reloadTimer <= 0) {
+        const amount = Math.min(12 - ammo, reserve);
+        ammo += amount; reserve -= amount;
+        updateHud();
+      }
+    }
+    if (fireHeld && fireCooldown <= 0) fire();
+
+    if (wavePause >= 0) {
+      wavePause -= dt;
+      if (wavePause <= 0) {
+        wavePause = -1;
+        wave++;
+        spawnWave();
+        setToast("WAVE " + wave + " INCOMING", 1.2);
+      }
+    }
+
+    let forward = (keys.has("w") ? 1 : 0) - (keys.has("s") ? 1 : 0) - joy.y;
+    let strafe = (keys.has("d") ? 1 : 0) - (keys.has("a") ? 1 : 0) + joy.x;
+    const mag = Math.hypot(forward, strafe);
+    if (mag > 1) { forward /= mag; strafe /= mag; }
+    player.moving = Math.min(1, mag);
+
+    const turn = (keys.has("arrowright") ? 1 : 0) - (keys.has("arrowleft") ? 1 : 0);
+    player.angle = wrapAngle(player.angle + turn * 2.2 * dt);
+
+    const speed = 2.5;
+    const dx = (Math.cos(player.angle) * forward - Math.sin(player.angle) * strafe) * speed * dt;
+    const dy = (Math.sin(player.angle) * forward + Math.cos(player.angle) * strafe) * speed * dt;
+    if (canStand(player.x + dx, player.y, 0.2)) player.x += dx;
+    if (canStand(player.x, player.y + dy, 0.2)) player.y += dy;
+
+    for (const e of enemies) {
+      if (!e.alive) continue;
+      e.cooldown -= dt;
+      const ex = player.x - e.x, ey = player.y - e.y;
+      const dist = Math.hypot(ex, ey);
+      if (dist > 0.88 && dist < 13) {
+        const stepX = (ex / dist) * e.speed * dt;
+        const stepY = (ey / dist) * e.speed * dt;
+        if (canStand(e.x + stepX, e.y, 0.18)) e.x += stepX;
+        if (canStand(e.x, e.y + stepY, 0.18)) e.y += stepY;
+      } else if (dist <= 0.88 && e.cooldown <= 0) {
+        player.health = Math.max(0, player.health - 9);
+        e.cooldown = 0.9;
+        damageFlash = 0.38;
+        setToast("YOU'RE TAKING DAMAGE", 0.7);
+        updateHud();
+        if (player.health <= 0) { finishGame(); break; }
+      }
+    }
+    updateHud();
+  }
+
+  function drawFloorAndSky(horizon) {
+    const sky = ctx.createLinearGradient(0, 0, 0, horizon);
+    sky.addColorStop(0, "#07101d");
+    sky.addColorStop(0.7, "#17213b");
+    sky.addColorStop(1, "#493452");
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, W, horizon);
+
+    const floor = ctx.createLinearGradient(0, horizon, 0, H);
+    floor.addColorStop(0, "#283149");
+    floor.addColorStop(0.22, "#152338");
+    floor.addColorStop(1, "#050a13");
+    ctx.fillStyle = floor;
+    ctx.fillRect(0, horizon, W, H - horizon);
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, horizon, W, H - horizon);
+    ctx.clip();
+    for (let i = 1; i <= 14; i++) {
+      const t = i / 14;
+      const y = horizon + (H - horizon) * t * t;
+      ctx.strokeStyle = "rgba(94, 190, 215, " + (0.025 + t * 0.045) + ")";
+      ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+    }
+    ctx.strokeStyle = "rgba(94, 190, 215, .055)";
+    for (let i = -7; i <= 7; i++) {
+      ctx.beginPath();
+      ctx.moveTo(W / 2, horizon);
+      ctx.lineTo(W / 2 + i * W * 0.11, H);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    const glow = ctx.createRadialGradient(W / 2, horizon, 2, W / 2, horizon, W * 0.65);
+    glow.addColorStop(0, "rgba(97, 224, 255, .13)");
+    glow.addColorStop(1, "rgba(97, 224, 255, 0)");
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, horizon - 10, W, H * 0.3);
+  }
+
+  function drawWalls(horizon) {
+    zBuffer.fill(24);
+    const step = 2;
+    for (let x = 0; x < W; x += step) {
+      const rayAngle = player.angle - FOV / 2 + ((x + step / 2) / W) * FOV;
+      const hit = castRay(rayAngle);
+      const perp = Math.max(0.08, hit.dist * Math.cos(rayAngle - player.angle));
+      zBuffer[x] = perp;
+      if (x + 1 < W) zBuffer[x + 1] = perp;
+
+      const wallH = Math.min(H * 2, H * 0.84 / perp);
+      const top = horizon - wallH / 2;
+      const uRaw = hit.side === 0 ? hit.hitY : hit.hitX;
+      const u = ((uRaw % 1) + 1) % 1;
+      let light = Math.max(0.18, 1 - perp / 17) * (hit.side === 1 ? 0.76 : 1);
+      if (u < 0.045 || u > 0.955) light *= 0.68;
+
+      const base = hit.tile === "2" ? [28, 173, 188] : [66, 100, 139];
+      const r = Math.floor(base[0] * light);
+      const g = Math.floor(base[1] * light);
+      const b = Math.floor(base[2] * light);
+      ctx.fillStyle = `rgb(${r},${g},${b})`;
+      ctx.fillRect(x, top, step + 1, wallH);
+
+      ctx.fillStyle = "rgba(0,0,0,.19)";
+      for (let k = 1; k < 6; k++) {
+        ctx.fillRect(x, top + wallH * k / 6, step + 1, Math.max(1, H * 0.001));
+      }
+      if (hit.tile === "2") {
+        ctx.fillStyle = "rgba(91,255,244,.28)";
+        ctx.fillRect(x, top, 1, wallH);
+      }
+    }
+  }
+
+  function drawEnemies(horizon) {
+    const visible = [];
+    for (const e of enemies) {
+      if (!e.alive) continue;
+      const dx = e.x - player.x, dy = e.y - player.y;
+      const dist = Math.hypot(dx, dy);
+      const diff = wrapAngle(Math.atan2(dy, dx) - player.angle);
+      if (Math.abs(diff) > FOV * 0.65) continue;
+      const depth = dist * Math.cos(diff);
+      if (depth <= 0.1) continue;
+      const sx = (0.5 + diff / FOV) * W;
+      if (sx < -W * 0.4 || sx > W * 1.4) continue;
+      const index = Math.max(0, Math.min(W - 1, Math.floor(sx)));
+      if (depth > zBuffer[index] + 0.18) continue;
+      visible.push({ e, depth, sx });
+    }
+
+    visible.sort((a, b) => b.depth - a.depth);
+    for (const item of visible) {
+      const { depth, sx, e } = item;
+      const size = Math.min(H * 1.2, H * 0.64 / depth);
+      if (size < 4) continue;
+      const foot = horizon + H * 0.40 / depth;
+      const top = foot - size;
+      const width = size * 0.52;
+
+      ctx.save();
+      ctx.globalAlpha = Math.max(0.38, 1 - depth / 18);
+
+      ctx.fillStyle = "rgba(0,0,0,.42)";
+      ctx.beginPath();
+      ctx.ellipse(sx, foot - size * 0.015, width * 0.55, size * 0.055, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = "#192231";
+      ctx.fillRect(sx - size * 0.17, foot - size * 0.28, size * 0.12, size * 0.25);
+      ctx.fillRect(sx + size * 0.05, foot - size * 0.28, size * 0.12, size * 0.25);
+
+      const bodyGrad = ctx.createLinearGradient(sx - width / 2, 0, sx + width / 2, 0);
+      bodyGrad.addColorStop(0, "#7e1835");
+      bodyGrad.addColorStop(0.5, "#e33e55");
+      bodyGrad.addColorStop(1, "#7e1835");
+      ctx.fillStyle = bodyGrad;
+      ctx.beginPath();
+      ctx.moveTo(sx - width * 0.21, top + size * 0.34);
+      ctx.lineTo(sx - width * 0.48, top + size * 0.46);
+      ctx.lineTo(sx - width * 0.34, foot - size * 0.24);
+      ctx.lineTo(sx + width * 0.34, foot - size * 0.24);
+      ctx.lineTo(sx + width * 0.48, top + size * 0.46);
+      ctx.lineTo(sx + width * 0.21, top + size * 0.34);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = "#bd304a";
+      ctx.beginPath();
+      ctx.arc(sx, top + size * 0.20, size * 0.115, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = "#1b2635";
+      ctx.fillRect(sx - size * 0.10, top + size * 0.18, size * 0.20, size * 0.055);
+      ctx.fillStyle = "#8cfcff";
+      ctx.fillRect(sx - size * 0.07, top + size * 0.195, size * 0.045, size * 0.018);
+      ctx.fillRect(sx + size * 0.025, top + size * 0.195, size * 0.045, size * 0.018);
+
+      ctx.fillStyle = "rgba(255,195,90,.8)";
+      ctx.fillRect(sx - width * 0.31, top + size * 0.43, width * 0.62, size * 0.035);
+      ctx.restore();
+    }
+  }
+
+  function drawWeapon(time) {
+    const bob = player.moving > 0.05 ? Math.sin(time * 0.014) * 3 : Math.sin(time * 0.002) * 1;
+    const cx = W / 2;
+    ctx.save();
+    ctx.translate(0, bob);
+
+    ctx.fillStyle = "#17283a";
+    ctx.beginPath();
+    ctx.moveTo(cx - W * 0.13, H * 1.02); ctx.lineTo(cx - W * 0.105, H * 0.90);
+    ctx.lineTo(cx - W * 0.055, H * 0.87); ctx.lineTo(cx + W * 0.055, H * 0.87);
+    ctx.lineTo(cx + W * 0.105, H * 0.90); ctx.lineTo(cx + W * 0.13, H * 1.02);
+    ctx.closePath(); ctx.fill();
+
+    ctx.fillStyle = "#0b1421";
+    ctx.beginPath();
+    ctx.moveTo(cx - W * 0.075, H * 0.91); ctx.lineTo(cx - W * 0.06, H * 0.79);
+    ctx.lineTo(cx - W * 0.04, H * 0.75); ctx.lineTo(cx + W * 0.04, H * 0.75);
+    ctx.lineTo(cx + W * 0.06, H * 0.79); ctx.lineTo(cx + W * 0.075, H * 0.91);
+    ctx.closePath(); ctx.fill();
+
+    ctx.fillStyle = "#34485a";
+    ctx.fillRect(cx - W * 0.044, H * 0.785, W * 0.088, H * 0.075);
+    ctx.fillStyle = "#5eeeff";
+    ctx.fillRect(cx - W * 0.012, H * 0.766, W * 0.024, H * 0.018);
+    ctx.fillStyle = "#101a28";
+    ctx.fillRect(cx - W * 0.025, H * 0.86, W * 0.05, H * 0.09);
+
+    if (muzzleFlash > 0) {
+      ctx.globalAlpha = Math.min(1, muzzleFlash / 0.14);
+      ctx.fillStyle = "#fff1a8";
+      ctx.beginPath();
+      ctx.moveTo(cx, H * 0.66);
+      ctx.lineTo(cx - W * 0.055, H * 0.76);
+      ctx.lineTo(cx - W * 0.018, H * 0.745);
+      ctx.lineTo(cx, H * 0.79);
+      ctx.lineTo(cx + W * 0.018, H * 0.745);
+      ctx.lineTo(cx + W * 0.055, H * 0.76);
+      ctx.closePath(); ctx.fill();
+    }
+    ctx.restore();
+
+    if (damageFlash > 0) {
+      ctx.fillStyle = "rgba(255,35,60," + Math.min(0.2, damageFlash * 0.5) + ")";
+      ctx.fillRect(0, 0, W, H);
+    }
+  }
+
+  function render(time) {
+    if (!W || !H) return;
+    const horizon = H * 0.455;
+    ctx.clearRect(0, 0, W, H);
+    drawFloorAndSky(horizon);
+    drawWalls(horizon);
+    drawEnemies(horizon);
+    drawWeapon(time);
+  }
+
+  $("restart").addEventListener("click", resetGame);
+
+  window.addEventListener("keydown", e => {
+    const key = e.key.toLowerCase();
+    if (["w", "a", "s", "d", "arrowleft", "arrowright", " "].includes(key)) e.preventDefault();
+    keys.add(key);
+    if (key === "r" && !e.repeat) startReload();
+    if (key === " " && !e.repeat) { fireHeld = true; fire(); }
+    if (key === "enter" && gameOver) resetGame();
+  });
+  window.addEventListener("keyup", e => {
+    const key = e.key.toLowerCase();
+    keys.delete(key);
+    if (key === " ") fireHeld = false;
+  });
+  window.addEventListener("blur", () => {
+    keys.clear(); fireHeld = false; joy.x = 0; joy.y = 0;
+  });
+
+  let mousePointer = null, lastMouseX = 0;
+  canvas.addEventListener("pointerdown", e => {
+    if (e.pointerType !== "mouse" || e.button !== 0) return;
+    mousePointer = e.pointerId;
+    lastMouseX = e.clientX;
+    try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+    fire();
+  });
+  canvas.addEventListener("pointermove", e => {
+    if (mousePointer !== e.pointerId) return;
+    player.angle = wrapAngle(player.angle + (e.clientX - lastMouseX) * 0.006);
+    lastMouseX = e.clientX;
+  });
+  canvas.addEventListener("pointerup", e => {
+    if (mousePointer === e.pointerId) mousePointer = null;
+  });
+  canvas.addEventListener("pointercancel", () => { mousePointer = null; });
+
+  const joystick = $("joystick"), stick = $("stick");
+  let joyPointer = null;
+  function setJoy(e) {
+    const rect = joystick.getBoundingClientRect();
+    const max = rect.width * 0.32;
+    let dx = e.clientX - (rect.left + rect.width / 2);
+    let dy = e.clientY - (rect.top + rect.height / 2);
+    const length = Math.hypot(dx, dy);
+    if (length > max) { dx *= max / length; dy *= max / length; }
+    joy.x = dx / max; joy.y = dy / max;
+    stick.style.setProperty("--dx", dx + "px");
+    stick.style.setProperty("--dy", dy + "px");
+  }
+  function resetJoy(e) {
+    if (joyPointer !== e.pointerId) return;
+    joyPointer = null; joy.x = 0; joy.y = 0;
+    stick.style.setProperty("--dx", "0px");
+    stick.style.setProperty("--dy", "0px");
+  }
+  joystick.addEventListener("pointerdown", e => {
+    e.preventDefault(); joyPointer = e.pointerId;
+    try { joystick.setPointerCapture(e.pointerId); } catch (_) {}
+    setJoy(e);
+  });
+  joystick.addEventListener("pointermove", e => { if (joyPointer === e.pointerId) setJoy(e); });
+  joystick.addEventListener("pointerup", resetJoy);
+  joystick.addEventListener("pointercancel", resetJoy);
+
+  let lookPointer = null, lookX = 0;
+  const lookPad = $("look-pad");
+  lookPad.addEventListener("pointerdown", e => {
+    lookPointer = e.pointerId; lookX = e.clientX;
+    try { lookPad.setPointerCapture(e.pointerId); } catch (_) {}
+  });
+  lookPad.addEventListener("pointermove", e => {
+    if (lookPointer !== e.pointerId) return;
+    player.angle = wrapAngle(player.angle + (e.clientX - lookX) * 0.008);
+    lookX = e.clientX;
+  });
+  lookPad.addEventListener("pointerup", e => { if (lookPointer === e.pointerId) lookPointer = null; });
+  lookPad.addEventListener("pointercancel", () => { lookPointer = null; });
+
+  const fireButton = $("fire-btn");
+  fireButton.addEventListener("pointerdown", e => {
+    e.preventDefault(); fireHeld = true; fire(); 
+    try { fireButton.setPointerCapture(e.pointerId); } catch (_) {}
+  });
+  const stopFire = () => { fireHeld = false; };
+  fireButton.addEventListener("pointerup", stopFire);
+  fireButton.addEventListener("pointercancel", stopFire);
+  fireButton.addEventListener("lostpointercapture", stopFire);
+  $("reload-btn").addEventListener("pointerdown", e => {
+    e.preventDefault(); e.stopPropagation(); startReload();
+  });
+
+  function loop(time) {
+    const dt = lastTime ? Math.min(0.05, (time - lastTime) / 1000) : 0;
+    lastTime = time;
+    update(dt);
+    render(time);
+    requestAnimationFrame(loop);
+  }
+
+  spawnWave();
+  updateHud();
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
